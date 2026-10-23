@@ -63,4 +63,9 @@ CREATE INDEX IF NOT EXISTS idx_jobs_process_document_id
 ON jobs ((payload->>'document_id'))
 WHERE job_type = 'process_document';
 
-CREATE INDEX IF NOT EXISTS idx_jobs_status_created_at ON jobs(status, created_at DESC)
+CREATE INDEX IF NOT EXISTS idx_jobs_status_created_at ON jobs(status, created_at DESC);
+
+-- partial index for unpublished jobs for dispatcher, no descending bc we want the oldest to be published first. we index on created at an only when false published, this make it partial since index is not on eveyr row 
+CREATE INDEX IF NOT EXISTS idx_outbox_unpublished
+ON outbox_events(created_at)
+WHERE published = FALSE;
