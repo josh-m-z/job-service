@@ -37,7 +37,8 @@ def test_api_surface_and_no_startup_ddl(monkeypatch):
     monkeypatch.setattr(db, "initialize_database", Mock(side_effect=AssertionError("Unexpected DDL")))
     with TestClient(app) as client:
         paths = client.get("/openapi.json").json()["paths"]
-        assert set(paths) == {"/jobs", "/jobs/{job_id}", "/jobs/{job_id}/cancel"}
+        assert set(paths) == {"/jobs", "/jobs/{job_id}", "/jobs/{job_id}/cancel",
+                              "/crawls", "/crawls/{crawl_id}", "/crawls/{crawl_id}/pages"}
         assert set(paths["/jobs/{job_id}/cancel"]) == {"post"}
         assert client.post("/jobs", json={"job_type": "sum_numbers", "payload": {"numbers": [1]}}).status_code == 422
 

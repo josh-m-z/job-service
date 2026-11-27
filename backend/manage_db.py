@@ -22,7 +22,7 @@ def main():
         if not args.confirm_database or args.confirm_database != database:
             parser.error("Reset requires --confirm-database matching the connected database")
         # No CASCADE: unexpected dependencies abort and roll back the whole reset.
-        connection.execute("DROP TABLE IF EXISTS document_results, documents, batches, outbox_events, job_attempts, jobs")
+        connection.execute("DROP TABLE IF EXISTS crawl_links, crawl_pages, crawls, document_results, documents, batches, outbox_events, job_attempts, jobs")
         connection.execute(cast(LiteralString, Path(__file__).with_name("schema.sql").read_text()))
 
 

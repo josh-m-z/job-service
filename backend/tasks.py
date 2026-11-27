@@ -23,8 +23,12 @@ def execute_job(job_id):
     if attempt is None:
         return
     try:
-        result = HANDLERS[attempt.job_type].execute(attempt.payload)
-        finish_attempt(attempt, result=result)
+        handler = HANDLERS[attempt.job_type]
+        result = handler.execute(attempt.payload)
+        if handler.persist is None:
+            finish_attempt(attempt, result=result)
+        else:
+            finish_attempt(attempt, result=result, persist=handler.persist)
     except Exception as error:
         # Retry state and its delayed outbox event commit together. There is no
         # broker publish between two database transitions to lose accepted work.

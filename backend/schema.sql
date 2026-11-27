@@ -43,3 +43,40 @@ WHERE published = FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_jobs_running_lease
 ON jobs(lease_expires_at) WHERE status = 'running';
+
+-- Crawler product schema: additive initialization, no deletion of existing data.
+CREATE TABLE IF NOT EXISTS crawls (
+    id UUID PRIMARY KEY,
+    seed_url TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status = 'active'),
+    max_pages INTEGER NOT NULL CHECK (max_pages BETWEEN 1 AND 100),
+    max_depth INTEGER NOT NULL CHECK (max_depth BETWEEN 0 AND 10),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS crawl_pages (
+    id UUID PRIMARY KEY,
+    crawl_id UUID NOT NULL REFERENCES crawls(id),
+    job_id UUID NOT NULL UNIQUE REFERENCES jobs(id),
+    url TEXT NOT NULL CHECK (octet_length(url) <= 2048),
+    depth INTEGER NOT NULL CHECK (depth >= 0),
+    outcome TEXT,
+    final_url TEXT,
+    http_status INTEGER,
+    title TEXT,
+    meta_description TEXT,
+    canonical_url TEXT,
+    error_kind TEXT,
+    error TEXT,
+    processed_attempt_id UUID REFERENCES job_attempts(id),
+    processed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (crawl_id, url)
+);
+
+CREATE TABLE IF NOT EXISTS crawl_links (
+    source_page_id UUID NOT NULL REFERENCES crawl_pages(id),
+    target_url TEXT NOT NULL CHECK (octet_length(target_url) <= 2048),
+    PRIMARY KEY (source_page_id, target_url)
+);

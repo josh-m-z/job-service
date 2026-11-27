@@ -8,7 +8,7 @@ import httpx
 from protego import Protego
 
 from backend.config import settings
-from backend.crawler.urls import UnsafeURL, normalize_url, origin, validate_destination
+from backend.crawler.urls import normalize_url, origin, validate_destination
 
 
 class TransientFetchError(RuntimeError):

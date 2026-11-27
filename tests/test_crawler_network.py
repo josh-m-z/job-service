@@ -40,7 +40,7 @@ def test_invalid_urls(url):
 
 
 @pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
-    "0.0.0.0", "224.0.0.1", "192.0.2.1", "::1", "fc00::1", "fe80::1", "ff02::1",
+    "0.0.0.0", "224.0.0.1", "192.0.2.1", "::1", "fc00::1", "fe80::1", "fec0::1", "ff02::1",
     "::ffff:127.0.0.1", "64:ff9b::7f00:1"])
 def test_prohibited_addresses(monkeypatch, ip):
     monkeypatch.setattr(urls, "resolve_addresses", lambda host, port: [ip])
@@ -172,3 +172,44 @@ def test_custom_page_ceiling_and_configuration():
     assert Settings(crawl_max_pages=1).crawl_max_pages == 1
     with pytest.raises(ValueError):
         Settings(crawl_max_pages=101)
+
+
+def test_redirect_target_robots_checked_before_fetch(public_dns):
+    calls = []
+    def serve(request):
+        calls.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return response(body=b"User-agent: *\nDisallow: /blocked")
+        assert request.url.path == "/"
+        return response(302, headers={"location": "/blocked"})
+    with pytest.raises(FetchPolicyError) as exc:
+        SafeHTTP(httpx.MockTransport(serve)).fetch("https://crawl.test/", "https://crawl.test")
+    assert exc.value.kind == "robots_denied"
+    assert "/blocked" not in calls
+
+
+@pytest.mark.parametrize("status,allowed", [(404, True), (410, True), (401, False), (403, False)])
+def test_robots_http_policy(public_dns, status, allowed):
+    def serve(request):
+        return response(status if request.url.path == "/robots.txt" else 200)
+    client = SafeHTTP(httpx.MockTransport(serve))
+    if allowed:
+        assert client.fetch("https://crawl.test/", "https://crawl.test").status == 200
+    else:
+        with pytest.raises(FetchPolicyError, match="robots HTTP"):
+            client.fetch("https://crawl.test/", "https://crawl.test")
+
+
+def test_total_stream_deadline(public_dns, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from backend.crawler import network
+    monkeypatch.setattr(network, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 11])))
+    with pytest.raises(TransientFetchError, match="deadline"):
+        SafeHTTP(httpx.MockTransport(lambda r: response())).request("https://crawl.test/", 100)
+
+
+@pytest.mark.parametrize("address", ["93.184.216.34", "2606:4700:4700::1111"])
+def test_public_unicast_addresses_are_allowed(monkeypatch, address):
+    monkeypatch.setattr(urls, "resolve_addresses", lambda host, port: [address])
+    assert urls.validate_destination("https://crawl.test/") == [address]

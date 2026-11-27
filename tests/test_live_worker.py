@@ -83,3 +83,44 @@ def test_real_worker_delivery_retry_and_process_loss(database, monkeypatch, tmp_
             except subprocess.TimeoutExpired:
                 worker.kill()
                 worker.wait(timeout=5)
+
+
+def test_real_worker_crawls_controlled_site(database, monkeypatch, tmp_path):
+    from backend.crawler import store
+    from backend.crawler.models import CrawlCreate
+    broker = os.getenv("TEST_BROKER_URL")
+    if not broker:
+        pytest.skip("Set TEST_BROKER_URL to a disposable Redis broker")
+    assert celery_app.conf.broker_url == broker
+    with database() as connection:
+        dsn = make_conninfo(os.environ["TEST_DATABASE_URL"], options=connection.info.options)
+    queue = "crawl_" + uuid4().hex
+    env = dict(os.environ, DATABASE_URL=dsn, CELERY_BROKER_URL=broker, TEST_QUEUE=queue)
+    publish = dispatcher.execute_job.apply_async
+    monkeypatch.setattr(dispatcher.execute_job, "apply_async", lambda **kwargs: publish(queue=queue, **kwargs))
+    code = "from tests.site_fixture import configure; configure();\n" + WORKER
+    with (tmp_path / "crawler-worker.log").open("w+") as log:
+        worker = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            crawl_id = store.create_crawl(CrawlCreate(url="https://crawl.test/"))
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                dispatcher.publish_next_event()
+                progress = store.get_crawl(crawl_id)["progress"]
+                if progress["discovered"] == 4 and progress["succeeded"] == 4:
+                    break
+                time.sleep(0.1)
+            else:
+                log.seek(0)
+                pytest.fail("Crawler worker timed out:\n" + log.read())
+            pages = store.get_pages(crawl_id)
+            assert all(p["processed_attempt_id"] is not None for p in pages)
+            assert {p["title"] for p in pages if p["outcome"] == "html"} == {"Test Home", "About", "Contact"}
+            assert len([p for p in pages if p["error_kind"] == "robots_denied"]) == 1
+        finally:
+            worker.terminate()
+            try:
+                worker.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                worker.wait(timeout=5)

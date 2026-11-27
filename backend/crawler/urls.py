@@ -84,6 +84,7 @@ def public_addresses(hostname: str, port: int) -> list[str]:
         address = ipaddress.ip_address(value)
         if (not address.is_global or address.is_multicast or address.is_reserved or
                 address.is_unspecified or address.is_loopback or address.is_link_local or
+                getattr(address, "is_site_local", False) or
                 getattr(address, "ipv4_mapped", None) is not None or
                 (address.version == 6 and (address in ipaddress.ip_network("64:ff9b::/96") or address.sixtofour is not None or address.teredo is not None))):
             raise UnsafeURL("Destination must resolve exclusively to public unicast addresses")

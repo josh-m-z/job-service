@@ -1,7 +1,9 @@
 """Atomic job transitions; PostgreSQL is authoritative, Celery is delivery only."""
 from dataclasses import dataclass
+from typing import Any, Callable
 from uuid import UUID, uuid4
 
+from psycopg import Cursor
 from psycopg.types.json import Jsonb
 
 from backend.config import settings
@@ -62,7 +64,8 @@ def _enqueue(cursor, job_id, delay):
     )
 
 
-def finish_attempt(attempt, *, result=None, error=None):
+def finish_attempt(attempt, *, result=None, error=None,
+                   persist: Callable[[Cursor, Attempt, Any], None] | None = None):
     """Finish only the current, unexpired attempt; persist retries with the state.
 
     worker_id holds the unique attempt ownership token, not a process-wide ID.
@@ -80,6 +83,10 @@ def finish_attempt(attempt, *, result=None, error=None):
             if row is None:
                 return False
             count, maximum = row
+            # Product writes share both the ownership check and completion commit.
+            # Never invoke this hook from the unfenced network execution phase.
+            if error is None and persist is not None:
+                persist(cursor, attempt, result)
             retry = error is not None and count < maximum
             status = "succeeded" if error is None else "queued" if retry else "failed"
             cursor.execute(

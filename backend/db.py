@@ -24,19 +24,24 @@ def initialize_database():
         connection.execute(cast(LiteralString, schema))
 
 
+def insert_job(cursor, job_type, payload, idempotency_key=None):
+    """Insert a job and delivery event using the caller's transaction."""
+    job_id = uuid4()
+    cursor.execute(
+        """INSERT INTO jobs (id, job_type, payload, status, idempotency_key, max_attempts)
+        VALUES (%s, %s, %s, 'queued', %s, %s)""",
+        (job_id, job_type, Jsonb(payload), idempotency_key, settings.max_attempts),
+    )
+    cursor.execute("INSERT INTO outbox_events (id, job_id) VALUES (%s, %s)", (uuid4(), job_id))
+    return job_id
+
+
 def create_job(job_type, payload, idempotency_key=None):
     with get_connection() as connection:
         with connection.cursor(row_factory=dict_row) as cursor:
-            cursor.execute(
-                f"""INSERT INTO jobs (id, job_type, payload, status, idempotency_key, max_attempts)
-                VALUES (%s, %s, %s, 'queued', %s, %s)
-                RETURNING {JOB_COLUMNS}""",
-                (uuid4(), job_type, Jsonb(payload), idempotency_key, settings.max_attempts),
-            )
-            job = cursor.fetchone()
-            cursor.execute("INSERT INTO outbox_events (id, job_id) VALUES (%s, %s)",
-                           (uuid4(), job["id"]))
-            return job
+            job_id = insert_job(cursor, job_type, payload, idempotency_key)
+            cursor.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE id = %s", (job_id,))
+            return cursor.fetchone()
 
 
 def find_job(job_id):
