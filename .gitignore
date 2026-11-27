@@ -1,6 +1,7 @@
 .env
-*/__pycache__/
-backend/routes/__pycache__/jobs.cpython-314.pyc
+__pycache__/
 uploads/
 .DS_Store
 test_files/
+.venv/
+.pytest_cache/
