@@ -5,3 +5,5 @@ psycopg[binary]==3.3.6
 pydantic==2.14.1
 python-dotenv==1.2.4
 uvicorn==0.54.0
+httpx==0.28.1
+protego==0.6.2
